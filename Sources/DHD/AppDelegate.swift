@@ -17,20 +17,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: .init("com.simedw.dhd.toggle"), object: nil, queue: .main
         ) { [weak self] _ in self?.panel.toggle() }
 
-        let combo = KeyCombo.fromDefaults() ?? KeyCombo.default
+        let setting = UserDefaults.standard.string(forKey: "hotkey")
+        let parsed = setting.flatMap(KeyCombo.parse)
+        if let setting, parsed == nil {
+            showAlert("DHD doesn't understand the hotkey \"\(setting)\"",
+                      "Use modifiers plus one key, like \"cmd+space\" or \"ctrl+opt+d\". "
+                      + "Falling back to \(KeyCombo.default).")
+        }
+        let combo = parsed ?? KeyCombo.default
         hotKey = HotKey(combo: combo) { [weak self] in self?.panel.toggle() }
         if hotKey == nil {
             NSLog("DHD: failed to register hotkey \(combo)")
-            let alert = NSAlert()
-            alert.messageText = "DHD couldn't register \(combo)"
-            alert.informativeText = "Another app or a system shortcut probably owns it. "
-                + "Free it in System Settings → Keyboard → Keyboard Shortcuts, or pick another with "
-                + "`defaults write com.simedw.dhd hotkey \"opt+space\"`, then restart DHD."
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+            showAlert("DHD couldn't register \(combo)",
+                      "Another app or a system shortcut probably owns it. "
+                      + "Free it in System Settings → Keyboard → Keyboard Shortcuts, or pick another with "
+                      + "`defaults write com.simedw.dhd hotkey \"opt+space\"`, then restart DHD.")
         } else {
             NSLog("DHD: registered hotkey \(combo)")
         }
+    }
+
+    private func showAlert(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        activateApp()
+        alert.runModal()
     }
 
     // Re-opening the app (e.g. from Finder) shows the launcher.
@@ -90,4 +102,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         sender.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
+}
+
+/// Deliberately the deprecated `activate(ignoringOtherApps:)`: on macOS 26 it still takes
+/// activation over Terminal, while the newer `NSApp.activate()` is declined there (tested).
+func activateApp() {
+    NSApp.activate(ignoringOtherApps: true)
 }

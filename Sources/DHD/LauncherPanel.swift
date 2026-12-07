@@ -7,6 +7,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, 
     private let table = NSTableView()
     private let scroll = NSScrollView()
     private var items: [LauncherItem] = []
+    private var previousApp: NSRunningApplication?
+    private var isHiding = false  // orderOut triggers resignKey, which calls hide() again
 
     private let width: CGFloat = 640
     private let fieldHeight: CGFloat = 56
@@ -115,7 +117,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, 
     func toggle() { isVisible ? hide() : show() }
 
     func show() {
-        index.refresh { [weak self] in self?.refreshResults() }  // pick up newly installed apps
+        let front = NSWorkspace.shared.frontmostApplication
+        previousApp = front == NSRunningApplication.current ? nil : front
+        index.refresh { [weak self] in self?.refreshResults(keepSelection: true) }  // pick up new apps
         position()
         field.stringValue = ""
         refreshResults()
@@ -123,31 +127,31 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, 
         // activate us (cooperative activation, macOS 14+), so typing works over every app.
         makeKeyAndOrderFront(nil)
         makeFirstResponder(field)
-        // Dictation tools like Granola type/paste into the *active app*, so also try to
-        // become active. Plain activate() is sometimes declined (e.g. over Terminal);
-        // then ask to take activation over from the current frontmost app.
+        // Dictation tools like Granola type/paste into the *active app*, so also ask to become
+        // active. On macOS 14+ this is a request the system may decline; it's best effort.
+        let previous = previousApp
         activateApp()
-    }
-
-    private func activateApp() {
-        let previous = NSWorkspace.shared.frontmostApplication
-        NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            guard self.isVisible, !NSApp.isActive else { return }
-            if #available(macOS 14.0, *), let previous, previous != NSRunningApplication.current {
-                NSRunningApplication.current.activate(from: previous, options: [])
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                NSLog("DHD: shown over \(previous?.localizedName ?? "?"), active=\(NSApp.isActive)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            if self.isVisible, !NSApp.isActive {
+                NSLog("DHD: activation declined over \(previous?.localizedName ?? "?")")
             }
         }
     }
 
-    func hide() {
-        guard isVisible else { return }
+    /// `restoreFocus: false` when we're about to open something that will take focus itself.
+    func hide(restoreFocus: Bool = true) {
+        guard isVisible, !isHiding else { return }
+        isHiding = true
         orderOut(nil)
-        // Hand focus back to whichever app was active before we opened.
-        if NSApp.isActive { NSApp.hide(nil) }
+        isHiding = false
+        guard restoreFocus, NSApp.isActive else { return }
+        // Give focus back to the app we opened over. NSApp.hide alone lets macOS pick
+        // the next app, which isn't always the one you came from.
+        if let previousApp, !previousApp.isTerminated {
+            previousApp.activate()
+        } else {
+            NSApp.hide(nil)
+        }
     }
 
     override func resignKey() {
@@ -159,7 +163,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, 
 
     // MARK: - Search
 
-    private func refreshResults() {
+    private func refreshResults(keepSelection: Bool = false) {
+        let previousID = keepSelection && items.indices.contains(table.selectedRow)
+            ? items[table.selectedRow].id : nil
         let query = field.stringValue
         let trimmed = query.trimmingCharacters(in: .whitespaces)
 
@@ -181,8 +187,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, 
         }
 
         table.reloadData()
-        if !items.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
-        table.scrollRowToVisible(0)
+        let row = previousID.flatMap { id in items.firstIndex { $0.id == id } } ?? 0
+        if !items.isEmpty { table.selectRowIndexes([row], byExtendingSelection: false) }
+        table.scrollRowToVisible(row)
         resize()
     }
 
@@ -212,8 +219,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, 
 
     @objc private func runSelected() {
         let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
-        guard items.indices.contains(row) else { return }
-        hide()
+        guard items.indices.contains(row), items[row].canRun else { return }
+        hide(restoreFocus: false)
         items[row].run()
     }
 

@@ -16,6 +16,7 @@ final class AppIndex {
     private let lock = NSLock()
     private var _apps: [AppEntry] = []
     private var refreshing = false
+    private var pending: [() -> Void] = []
 
     var apps: [AppEntry] {
         lock.lock(); defer { lock.unlock() }
@@ -23,8 +24,10 @@ final class AppIndex {
     }
 
     /// Rescans in the background. Cheap enough to run every time the panel opens.
+    /// If a scan is already running, the completion waits for that scan instead of being dropped.
     func refresh(completion: (() -> Void)? = nil) {
         lock.lock()
+        if let completion { pending.append(completion) }
         if refreshing { lock.unlock(); return }
         refreshing = true
         lock.unlock()
@@ -34,8 +37,10 @@ final class AppIndex {
             self.lock.lock()
             self._apps = found
             self.refreshing = false
+            let callbacks = self.pending
+            self.pending = []
             self.lock.unlock()
-            if let completion { DispatchQueue.main.async(execute: completion) }
+            DispatchQueue.main.async { callbacks.forEach { $0() } }
         }
     }
 
@@ -56,6 +61,9 @@ final class AppIndex {
 
         for url in entries where !url.lastPathComponent.hasPrefix(".") {
             if url.pathExtension == "app" {
+                // Skip plain files and dangling symlinks that merely end in .app.
+                let target = url.resolvingSymlinksInPath()
+                guard (try? target.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { continue }
                 guard seen.insert(url.resolvingSymlinksInPath().path).inserted else { continue }
                 var name = fm.displayName(atPath: url.path)
                 if name.hasSuffix(".app") { name = String(name.dropLast(4)) }

@@ -9,8 +9,11 @@ enum Matcher {
         let n = name.lowercased()
         guard !q.isEmpty else { return 0 }
 
-        if n == q { return 1000 }
-        if n.hasPrefix(q) { return 900 - Double(n.count) }
+        // Compare with spaces removed on both sides, so "Visual Studio Code" typed in full
+        // is still an exact match rather than a subsequence.
+        let squashed = n.filter { !$0.isWhitespace }
+        if squashed == q { return 1000 }
+        if n.hasPrefix(q) || squashed.hasPrefix(q) { return 900 - Double(n.count) }
 
         let words = name.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" || $0 == "." })
             .map { $0.lowercased() }

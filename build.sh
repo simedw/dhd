@@ -31,10 +31,24 @@ codesign --force --sign - "$APP"
 echo "Built $APP"
 
 if [ "$1" = "--install" ]; then
-  pkill -x DHD || true
-  mkdir -p ~/Applications
-  rm -rf ~/Applications/DHD.app
-  cp -R "$APP" ~/Applications/
-  open ~/Applications/DHD.app
-  echo "Installed and launched ~/Applications/DHD.app"
+  DEST="$HOME/Applications/DHD.app"
+  STAGE="$HOME/Applications/.DHD.app.new"
+  mkdir -p "$HOME/Applications"
+  # Copy and verify first, so a failed copy never leaves you without a working DHD.
+  rm -rf "$STAGE"
+  cp -R "$APP" "$STAGE"
+  codesign --verify "$STAGE"
+  # Stop only the installed copy, not a development build that happens to be running.
+  pkill -f "^$DEST/Contents/MacOS/DHD" || true
+  rm -rf "$DEST.old"
+  [ -e "$DEST" ] && mv "$DEST" "$DEST.old"
+  if mv "$STAGE" "$DEST"; then
+    rm -rf "$DEST.old"
+  else
+    [ -e "$DEST.old" ] && mv "$DEST.old" "$DEST"
+    echo "Install failed; kept the previous version." >&2
+    exit 1
+  fi
+  open "$DEST"
+  echo "Installed and launched $DEST"
 fi

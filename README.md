@@ -4,7 +4,7 @@
 
 Spotlight never works for me, so here is a minimal replacement.
 
-It finds your apps and sends questions to ChatGPT. Nothing else.
+It finds your apps and sends questions to ChatGPT. It's small on purpose, so fork it and make it your own.
 
 ## Install
 
@@ -25,7 +25,7 @@ Press `⌥Space` and start typing.
 | --- | --- |
 | `saf`, `vsc`, `sysset` | Finds Safari, Visual Studio Code, System Settings |
 | `?question` or `gpt question` | Asks ChatGPT |
-| `??question` or `tgpt question` | Asks ChatGPT in a private (temporary) chat |
+| `??question` or `tgpt question` | Asks ChatGPT in a Temporary Chat |
 
 | Key | Does |
 | --- | --- |
@@ -44,9 +44,17 @@ and `/System/Applications`.
 
 The menu bar icon also has Reindex Applications and Launch at Login.
 
-## Add shortcuts
+## Make it your own
 
-Edit `Shortcut.all` in `Sources/DHD/Actions.swift`, then run `./build.sh --install` again.
+The whole app is about 700 lines of Swift, so it's easy to change.
+
+- **Shortcuts:** add a line to `Shortcut.all` in `Sources/DHD/Actions.swift`.
+  A keyword plus a URL with `%s` gives you a search for anything (Google, GitHub, your wiki).
+- **Folders:** change `AppIndex.roots` in `Sources/DHD/AppIndex.swift`.
+- **Matching:** tune `Sources/DHD/Matcher.swift`.
+- **Look:** the window is in `Sources/DHD/LauncherPanel.swift`.
+
+Run `./build.sh --install` again after a change.
 
 ## License
 

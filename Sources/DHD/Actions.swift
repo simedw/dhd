@@ -44,6 +44,20 @@ enum LauncherItem {
     case app(AppEntry)
     case shortcut(Shortcut, query: String)
 
+    /// Stable identity, used to keep the selection when results refresh.
+    var id: String {
+        switch self {
+        case .app(let app): return app.url.path
+        case .shortcut(let s, let q): return s.keywords[0] + ":" + q
+        }
+    }
+
+    /// A shortcut with no question yet has nothing to do.
+    var canRun: Bool {
+        if case .shortcut(_, let q) = self { return !q.isEmpty }
+        return true
+    }
+
     var title: String {
         switch self {
         case .app(let app): return app.name
@@ -71,8 +85,16 @@ enum LauncherItem {
     func run() {
         switch self {
         case .app(let app):
-            Usage.shared.record(app.url)
-            NSWorkspace.shared.openApplication(at: app.url, configuration: .init())
+            NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) { _, error in
+                DispatchQueue.main.async {
+                    if let error {
+                        NSLog("DHD: couldn't open \(app.url.path): \(error)")
+                        NSSound.beep()
+                    } else {
+                        Usage.shared.record(app.url)  // only successful launches count
+                    }
+                }
+            }
         case .shortcut(let s, let q):
             guard !q.isEmpty, let url = s.url(for: q) else { return }
             NSWorkspace.shared.open(url)

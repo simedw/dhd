@@ -9,21 +9,23 @@ struct KeyCombo: CustomStringConvertible {
 
     static let `default` = KeyCombo.parse("opt+space")!
 
-    /// Reads `defaults write com.simedw.dhd hotkey "cmd+space"`.
-    static func fromDefaults() -> KeyCombo? {
-        UserDefaults.standard.string(forKey: "hotkey").flatMap(parse)
-    }
-
+    /// Strict: every part must be known and there must be exactly one non-modifier key,
+    /// so typos like "opt+space+a" or "opt++space" are rejected instead of binding something else.
     static func parse(_ string: String) -> KeyCombo? {
         var mods: UInt32 = 0
         var key: UInt32?
-        for part in string.lowercased().split(separator: "+").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+        let parts = string.lowercased()
+            .split(separator: "+", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        for part in parts {
             switch part {
             case "cmd", "command": mods |= UInt32(cmdKey)
             case "opt", "option", "alt": mods |= UInt32(optionKey)
             case "ctrl", "control": mods |= UInt32(controlKey)
             case "shift": mods |= UInt32(shiftKey)
-            default: key = keyCodes[part]
+            default:
+                guard key == nil, let code = keyCodes[part] else { return nil }
+                key = code
             }
         }
         guard let key else { return nil }
@@ -73,7 +75,7 @@ final class HotKey {
         let id = EventHotKeyID(signature: OSType(0x4448_4421), id: 1)  // 'DHD!'
         let reg = RegisterEventHotKey(combo.keyCode, combo.modifiers, id, GetApplicationEventTarget(), 0, &ref)
         guard reg == noErr else {
-            if let handlerRef { RemoveEventHandler(handlerRef) }
+            // deinit still runs for a failed init, so leave the cleanup to it.
             return nil
         }
     }
