@@ -183,7 +183,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, 
                 .sorted { $0.1 > $1.1 }
                 .prefix(20)
                 .map { LauncherItem.app($0.0) }
-            items = Array(ranked) + [.shortcut(.chatGPT, query: trimmed)]
+            let calc: [LauncherItem] = MathEvaluator.evaluate(trimmed)
+                .map { [.calculation(expression: trimmed, result: $0)] } ?? []
+            items = calc + Array(ranked) + [.shortcut(.chatGPT, query: trimmed)]
         }
 
         table.reloadData()
@@ -220,7 +222,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, 
     @objc private func runSelected() {
         let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
         guard items.indices.contains(row), items[row].canRun else { return }
-        hide(restoreFocus: false)
+        hide(restoreFocus: items[row].restoresFocusOnRun)
         items[row].run()
     }
 

@@ -43,12 +43,14 @@ struct Shortcut {
 enum LauncherItem {
     case app(AppEntry)
     case shortcut(Shortcut, query: String)
+    case calculation(expression: String, result: MathResult)
 
     /// Stable identity, used to keep the selection when results refresh.
     var id: String {
         switch self {
         case .app(let app): return app.url.path
         case .shortcut(let s, let q): return s.keywords[0] + ":" + q
+        case .calculation(_, let r): return "calc:" + r.copy
         }
     }
 
@@ -58,10 +60,18 @@ enum LauncherItem {
         return true
     }
 
+    /// Restore focus to the previous app after running (e.g. copying to clipboard),
+    /// rather than letting a newly opened app take focus.
+    var restoresFocusOnRun: Bool {
+        if case .calculation = self { return true }
+        return false
+    }
+
     var title: String {
         switch self {
         case .app(let app): return app.name
         case .shortcut(let s, let q): return q.isEmpty ? s.title : "\(s.title): \(q)"
+        case .calculation(_, let r): return "= \(r.display)"
         }
     }
 
@@ -71,6 +81,7 @@ enum LauncherItem {
             return app.url.deletingLastPathComponent().path
                 .replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~")
         case .shortcut(let s, _): return s.keywords.joined(separator: " / ")
+        case .calculation(let expr, _): return "\(expr)  —  Return to copy"
         }
     }
 
@@ -79,6 +90,8 @@ enum LauncherItem {
         case .app(let app): return IconCache.shared.icon(for: app.url)
         case .shortcut(let s, _):
             return NSImage(systemSymbolName: s.symbol, accessibilityDescription: nil) ?? NSImage()
+        case .calculation:
+            return NSImage(systemSymbolName: "equal.circle", accessibilityDescription: nil) ?? NSImage()
         }
     }
 
@@ -98,6 +111,9 @@ enum LauncherItem {
         case .shortcut(let s, let q):
             guard !q.isEmpty, let url = s.url(for: q) else { return }
             NSWorkspace.shared.open(url)
+        case .calculation(_, let r):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(r.copy, forType: .string)
         }
     }
 }
